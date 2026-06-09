@@ -1,0 +1,8 @@
+cmake-build-*/
+.idea/
+*.log
+*.o
+*.so
+*.a
+*.ko
+*.out

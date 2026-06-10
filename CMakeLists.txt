@@ -22,4 +22,10 @@ src/ELFTools.cpp)
 
 target_link_libraries(testStep PRIVATE log m atomic )
 
+add_executable(testLocation src/testLocation.cpp
+src/AospLocationHookResolver.cpp
+src/KernelDriverLocationClient.cpp)
+
+target_link_libraries(testLocation PRIVATE log m atomic )
+
 add_executable(FindName FindThreadName.cpp)

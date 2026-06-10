@@ -50,8 +50,70 @@ struct orientation_event_args {
 	uint8_t reserved[3];
 };
 
+enum {
+	GNSS_LOCATION_WRITE_VPTR = 1u << 0,
+	GNSS_LOCATION_WRITE_FLAGS = 1u << 1,
+	GNSS_LOCATION_WRITE_LATITUDE = 1u << 2,
+	GNSS_LOCATION_WRITE_LONGITUDE = 1u << 3,
+	GNSS_LOCATION_WRITE_ALTITUDE = 1u << 4,
+	GNSS_LOCATION_WRITE_SPEED = 1u << 5,
+	GNSS_LOCATION_WRITE_BEARING = 1u << 6,
+	GNSS_LOCATION_WRITE_HORIZONTAL_ACCURACY = 1u << 7,
+	GNSS_LOCATION_WRITE_VERTICAL_ACCURACY = 1u << 8,
+	GNSS_LOCATION_WRITE_SPEED_ACCURACY = 1u << 9,
+	GNSS_LOCATION_WRITE_BEARING_ACCURACY = 1u << 10,
+	GNSS_LOCATION_WRITE_TIMESTAMP = 1u << 11,
+	GNSS_LOCATION_WRITE_ELAPSED_REALTIME_VPTR = 1u << 12,
+	GNSS_LOCATION_WRITE_ELAPSED_REALTIME_FLAGS = 1u << 13,
+	GNSS_LOCATION_WRITE_ELAPSED_REALTIME_TIMESTAMP = 1u << 14,
+	GNSS_LOCATION_WRITE_ELAPSED_REALTIME_UNCERTAINTY = 1u << 15,
+};
+
+static constexpr uint32_t GNSS_LOCATION_WRITE_ALL_SAFE =
+	GNSS_LOCATION_WRITE_FLAGS |
+	GNSS_LOCATION_WRITE_LATITUDE |
+	GNSS_LOCATION_WRITE_LONGITUDE |
+	GNSS_LOCATION_WRITE_ALTITUDE |
+	GNSS_LOCATION_WRITE_SPEED |
+	GNSS_LOCATION_WRITE_BEARING |
+	GNSS_LOCATION_WRITE_HORIZONTAL_ACCURACY |
+	GNSS_LOCATION_WRITE_VERTICAL_ACCURACY |
+	GNSS_LOCATION_WRITE_SPEED_ACCURACY |
+	GNSS_LOCATION_WRITE_BEARING_ACCURACY |
+	GNSS_LOCATION_WRITE_TIMESTAMP |
+	GNSS_LOCATION_WRITE_ELAPSED_REALTIME_FLAGS |
+	GNSS_LOCATION_WRITE_ELAPSED_REALTIME_TIMESTAMP |
+	GNSS_LOCATION_WRITE_ELAPSED_REALTIME_UNCERTAINTY;
+
+struct gnss_location_args {
+	uint32_t write_mask;
+	uint32_t gnss_location_flags;
+	uint64_t gnss_location_vptr;
+	uint64_t latitude_degrees_raw;
+	uint64_t longitude_degrees_raw;
+	uint64_t altitude_meters_raw;
+	uint64_t speed_meters_per_sec_raw;
+	uint64_t bearing_degrees_raw;
+	uint64_t horizontal_accuracy_meters_raw;
+	uint64_t vertical_accuracy_meters_raw;
+	uint64_t speed_accuracy_meters_per_second_raw;
+	uint64_t bearing_accuracy_degrees_raw;
+	int64_t timestamp_millis;
+	uint64_t elapsed_realtime_vptr;
+	uint32_t elapsed_realtime_flags;
+	uint32_t reserved;
+	int64_t elapsed_realtime_timestamp_ns;
+	uint64_t elapsed_realtime_time_uncertainty_ns_raw;
+};
+
 static inline uint32_t FloatToRawBits(float value) {
 	uint32_t raw = 0;
+	std::memcpy(&raw, &value, sizeof(raw));
+	return raw;
+}
+
+static inline uint64_t DoubleToRawBits(double value) {
+	uint64_t raw = 0;
 	std::memcpy(&raw, &value, sizeof(raw));
 	return raw;
 }
@@ -71,6 +133,14 @@ enum {
 	HW_BREAKPOINT_X = 4,
 	HW_BREAKPOINT_INVALID = HW_BREAKPOINT_RW | HW_BREAKPOINT_X,
 };
+
+enum {
+	HWBP_HIT_MODE_SENSOR_EVENT = 0,
+	HWBP_HIT_MODE_DUMP_USER_ARG = 1,
+};
+
+static constexpr unsigned int HWBP_ARG_DUMP_MAX_SIZE = 128;
+
 #pragma pack(1)
 struct my_user_pt_regs {
 	uint64_t regs[31];
@@ -100,6 +170,10 @@ public:
 	// 返回值：true 成功，false 失败
 	bool SendGyro(const gyro_event_args& args) {
 		return _InternalSendGyro(&args);
+	}
+
+	bool SendGnssLocation(const gnss_location_args& args) {
+		return _InternalSendGnssLocation(&args);
 	}
 
 	bool SendGyro(float x, float y, float z, uint8_t status = 3) {
@@ -197,6 +271,23 @@ public:
 		return _InternalInstProcessHwBp(hProcess, lpBaseAddress, hwbpLen, hwbpType);
 	}
 
+	uint64_t InstProcessHwBpDumpUserArg(
+		uint64_t hProcess,
+		uint64_t lpBaseAddress,
+		unsigned int argIndex,
+		unsigned int dumpSize = HWBP_ARG_DUMP_MAX_SIZE
+	) {
+		return _InternalInstProcessHwBpEx(
+			hProcess,
+			lpBaseAddress,
+			HW_BREAKPOINT_LEN_4,
+			HW_BREAKPOINT_X,
+			HWBP_HIT_MODE_DUMP_USER_ARG,
+			argIndex,
+			dumpSize
+		);
+	}
+
 
 	// 驱动_卸载进程硬件断点
 	// 参数 hHwbp：硬件断点句柄
@@ -272,6 +363,13 @@ private:
 		return FALSE;
 	}
 
+	BOOL _InternalSendGnssLocation(const struct gnss_location_args* pArgs) {
+		if (m_nFd >= 0) {
+			return _hwbpProcDriver_SendGnssLocation(m_nFd, pArgs);
+		}
+		return FALSE;
+	}
+
 	BOOL _InternalDisconnectDriver() {
 		if (m_nFd >= 0) {
 			_hwbpProcDriver_Disconnect(m_nFd);
@@ -306,7 +404,36 @@ private:
 	}
 
 	uint64_t _InternalInstProcessHwBp(uint64_t hProcess, uint64_t lpBaseAddress, unsigned int hwbpLen, unsigned int hwbpType) {
-		return _hwbpProcDriver_InstProcessHwBp(m_nFd, hProcess, lpBaseAddress, hwbpLen, hwbpType);
+		return _InternalInstProcessHwBpEx(
+			hProcess,
+			lpBaseAddress,
+			hwbpLen,
+			hwbpType,
+			HWBP_HIT_MODE_SENSOR_EVENT,
+			0,
+			0
+		);
+	}
+
+	uint64_t _InternalInstProcessHwBpEx(
+		uint64_t hProcess,
+		uint64_t lpBaseAddress,
+		unsigned int hwbpLen,
+		unsigned int hwbpType,
+		unsigned int hitMode,
+		unsigned int dumpArgIndex,
+		unsigned int dumpSize
+	) {
+		return _hwbpProcDriver_InstProcessHwBpEx(
+			m_nFd,
+			hProcess,
+			lpBaseAddress,
+			hwbpLen,
+			hwbpType,
+			hitMode,
+			dumpArgIndex,
+			dumpSize
+		);
 	}
 
 	BOOL _InternalUninstProcessHwBp(uint64_t hHwbp) {
@@ -341,6 +468,7 @@ private:
 		CMD_SEND_GYRO,
 		CMD_SET_ORIENTATION,
 		CMD_SET_ACCELEROMETER,
+		CMD_SET_GNSS_LOCATION,
 	};
 
 	#pragma pack(push,1)
@@ -440,6 +568,25 @@ private:
 		return TRUE;
 	}
 
+	BOOL _hwbpProcDriver_SendGnssLocation(
+		int nFd,
+		const struct gnss_location_args* pArgs) {
+		if (nFd < 0 || !pArgs) { return FALSE; }
+		ssize_t res = _hwbpProcDriver_MyIoctl(
+			nFd,
+			CMD_SET_GNSS_LOCATION,
+			0, 0, 0,
+			static_cast<char *>((void*)pArgs),
+			sizeof(*pArgs)
+		);
+
+		if (res != 0) {
+			printf("SendGnssLocation _hwbpProcDriver_MyIoctl():%s\n", strerror(errno));
+			return FALSE;
+		}
+		return TRUE;
+	}
+
 	int _hwbpProcDriver_Connect(const std::string& procNodeAuthKey) {
 	    namespace fs = std::filesystem;
 		fs::path nodePath = fs::path("/proc") / procNodeAuthKey / procNodeAuthKey;
@@ -501,18 +648,26 @@ private:
 		return res;
 	}
 
-	uint64_t _hwbpProcDriver_InstProcessHwBp(
+	uint64_t _hwbpProcDriver_InstProcessHwBpEx(
 		int nFd,
 		uint64_t hProcess,
 		uint64_t lpBaseAddress,
 		unsigned int hwbpLen,
-		unsigned int hwbpType
+		unsigned int hwbpType,
+		unsigned int hitMode,
+		unsigned int dumpArgIndex,
+		unsigned int dumpSize
 	) {
 		if (nFd < 0 || !hProcess || !lpBaseAddress) { return 0; }
-		uint64_t param3 = 0;
-		char *p = (char*)&param3;
-		p[0] = hwbpLen;
-		p[1] = hwbpType;
+		if (dumpSize > HWBP_ARG_DUMP_MAX_SIZE) {
+			dumpSize = HWBP_ARG_DUMP_MAX_SIZE;
+		}
+		uint64_t param3 =
+			(static_cast<uint64_t>(hwbpLen) & 0xffULL) |
+			((static_cast<uint64_t>(hwbpType) & 0xffULL) << 8) |
+			((static_cast<uint64_t>(hitMode) & 0xffULL) << 16) |
+			((static_cast<uint64_t>(dumpArgIndex) & 0xffULL) << 24) |
+			((static_cast<uint64_t>(dumpSize) & 0xffffULL) << 32);
 		
 		uint64_t hHwbp;
 		ssize_t res = _hwbpProcDriver_MyIoctl(nFd, CMD_INST_PROCESS_HWBP, hProcess, lpBaseAddress, param3, (char*)&hHwbp, sizeof(hHwbp));

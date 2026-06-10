@@ -19,7 +19,7 @@ struct SensorSimulationDefaults {
 
     inline static constexpr double kDefaultDurationSec = 1200.0;  // 默认模拟时长，单位秒。
     inline static constexpr double kDefaultSampleRateHz = 15.0;  // 默认下发采样率，单位 Hz。
-    inline static constexpr double kDefaultCadenceSpm = 160.0;  // 默认跑步步频，单位 steps/min。
+    inline static constexpr double kDefaultCadenceSpm = 230.0;  // 默认跑步步频，单位 steps/min。
     inline static constexpr double kDefaultHeadingDeg = 150.0;  // 默认运动朝向/方位角基准，单位 degree。
     inline static constexpr double kDefaultAmplitudeScale = 5.0;  // 默认摆幅放大倍数，影响三类传感器波动幅度。
     inline static constexpr uint8_t kDefaultSensorStatus = 3;  // SENSOR_STATUS_ACCURACY_HIGH。
